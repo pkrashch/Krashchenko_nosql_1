@@ -13,8 +13,7 @@
 │   ├── 01_load_data.py       # CSV → tracks_raw
 │   └── 02_transform.js       # tracks_raw → tracks
 ├── queries/
-│   ├── part2_queries.js      # 4 запити частини 2
-│   └── part3_indexes.js      # індекси та explain()
+│   └── part2_queries.js      # 4 запити частини 2
 └── README.md
 ```
 
@@ -40,10 +39,9 @@
    python scripts/01_load_data.py
    mongosh "$MONGO_URI" --file scripts/02_transform.js
    mongosh "$MONGO_URI" --quiet --file queries/part2_queries.js
-   mongosh "$MONGO_URI" --quiet --file queries/part3_indexes.js
    ```
 
-Усі скрипти можна запускати повторно: колекції та індекси створюються заново.
+Усі скрипти можна запускати повторно: колекції створюються заново.
 
 Після кроку 5 в обох колекціях має бути **113 999** документів. Це на один менше, ніж рядків у CSV: в одного запису немає виконавця і назви треку, тому скрипт його пропускає.
 
@@ -210,84 +208,3 @@ db.tracks.distinct("track_id", { artists: "Selena Gomez" }).length      // ма�
 | Show Me How | Men I Trust | indie | 79 | -11.997 | 0.0415 | 0.534 |
 
 `instrumentalness` - це оцінка ймовірності, а не точна ознака. Тому за порогу 0.5 у вибірку потрапила пісня Billie Eilish, у якій є вокал. Для суворішого відбору поріг варто підняти.
-
-## Частина 3. Індекси та оптимізація (додатково)
-
-Код: [`queries/part3_indexes.js`](queries/part3_indexes.js). Значення нижче - вивід `explain("executionStats")` на локальному MongoDB 8.0. В Atlas час виконання буде іншим, а порівнювати варто насамперед кількість переглянутих ключів і документів.
-
-### Завдання 1. Поп-треки з danceability ≥ 0.7
-
-```js
-db.tracks.createIndex({ track_genre: 1, popularity: -1, "audio_features.danceability": 1 })
-```
-
-Порядок полів відповідає правилу ESR (Equality, Sort, Range): спершу точний збіг, потім сортування, потім діапазон.
-
-| Поле explain() | До | Після |
-|---|---|---|
-| стадії | `SORT <- COLLSCAN` | `FETCH <- IXSCAN` |
-| `indexName` | - | `genre_popularity_danceability` |
-| `nReturned` | 354 | 354 |
-| `totalKeysExamined` | 0 | 412 |
-| `totalDocsExamined` | 113 999 | 354 |
-| `executionTimeMillis` | 49 | 3 |
-
-**Що змінилося в плані виконання?** Без індексу MongoDB перечитувала всю колекцію (`COLLSCAN`) заради 354 документів, а потім окремо сортувала їх у пам'яті (`SORT`). З індексом вона читає лише потрібну ділянку ключів (`IXSCAN`) і дістає тільки ті документи, які підходять. Стадія `SORT` зникла, бо в межах жанру `pop` ключі вже впорядковані за популярністю.
-
-**Як зрозуміти, що індекс використовується?**
-- у `winningPlan` є `IXSCAN` замість `COLLSCAN`;
-- `indexName` містить назву індексу;
-- `totalKeysExamined` більше за 0;
-- `totalDocsExamined` дорівнює `nReturned` (354 і 354), тобто зайвих документів не прочитано.
-
-### Завдання 2. Індекс для пошуку музики для роботи
-
-```js
-db.tracks.createIndex({
-  explicit: 1,
-  "audio_features.instrumentalness": 1,
-  "audio_features.speechiness": 1
-})
-```
-
-`explicit` стоїть першим, бо це точний збіг. Далі два діапазони, і першим іде вибірковіший: серед треків без explicit умову `instrumentalness > 0.5` проходять близько 18%, а `speechiness < 0.1` - близько 83%.
-
-| Поле explain() | До | Після |
-|---|---|---|
-| стадії | `COLLSCAN` | `FETCH <- IXSCAN` |
-| `indexName` | - | `explicit_instrumentalness_speechiness` |
-| `nReturned` | 16 141 | 16 141 |
-| `totalKeysExamined` | 0 | 16 602 |
-| `totalDocsExamined` | 113 999 | 16 141 |
-| `executionTimeMillis` | 93 | 41 |
-
-Індекс використовується, але виграш у часі менший, ніж у завданні 1. Запит повертає 14% колекції, і всі ці документи однаково треба прочитати.
-
-### Завдання 3. Чи є запит покривним?
-
-```js
-db.tracks.find({ track_genre: "pop", popularity: { $gte: 70 } })
-```
-
-**Ні, цей запит не є покривним.** Покривний запит MongoDB виконує лише за індексом, не читаючи самих документів. Для цього в індексі мають бути і поля фільтра, і всі поля, які запит повертає.
-
-- **Фільтр** індекс із завдання 1 покриває: `track_genre` і `popularity` - його перші два поля.
-- **Проєкції** в запиті немає, тому він повертає документ цілком: `track_name`, `artists`, `album_name`, `_id` та інші поля. В індексі їх немає, отже документи доводиться читати.
-
-Щоб запит став покривним, треба повертати лише поля індексу й явно вимкнути `_id`, бо він додається за замовчуванням:
-
-```js
-db.tracks.find(
-  { track_genre: "pop", popularity: { $gte: 70 } },
-  { _id: 0, track_genre: 1, popularity: 1 }
-)
-```
-
-| Поле explain() | Без проєкції | З проєкцією |
-|---|---|---|
-| стадії | `FETCH <- IXSCAN` | `PROJECTION_COVERED <- IXSCAN` |
-| `nReturned` | 317 | 317 |
-| `totalKeysExamined` | 317 | 317 |
-| `totalDocsExamined` | 317 | **0** |
-
-`totalDocsExamined: 0` підтверджує, що другий запит покривний.
