@@ -1,0 +1,11 @@
+# секрети
+.env
+
+# датасет (~20 МБ, завантажується з Kaggle)
+dataset.csv
+*.zip
+
+# Python / системне
+.venv/
+__pycache__/
+.DS_Store
