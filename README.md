@@ -14,6 +14,7 @@
 │   └── 02_transform.js       # tracks_raw → tracks
 ├── queries/
 │   └── part2_queries.js      # 4 запити частини 2
+├── screenshots/              # вивід скриптів, запущених на Atlas
 └── README.md
 ```
 
@@ -88,6 +89,10 @@
 
 **Особливість даних.** Один документ - це пара «трек + жанр», а не унікальний трек. Той самий `track_id` може траплятися в кількох жанрах: на 113 999 документів припадає 89 740 унікальних `track_id`. Це впливає на підрахунки в частині 2.
 
+Вивід `02_transform.js` на кластері Atlas M0 (MongoDB 8.0.40):
+
+![Результат трансформації](screenshots/01_transform.png)
+
 ## Частина 1. Теоретичні питання
 
 ### Чому аудіохарактеристики винесені в `audio_features`, а не зберігаються плоско?
@@ -111,7 +116,7 @@ db.tracks.distinct("track_id", { artists: "Selena Gomez" }).length      // ма�
 
 ## Частина 2. Запити
 
-Код: [`queries/part2_queries.js`](queries/part2_queries.js).
+Код: [`queries/part2_queries.js`](queries/part2_queries.js). Результати нижче отримано на кластері Atlas M0.
 
 ### Завдання 1. Треки для вечірки
 
@@ -170,6 +175,10 @@ db.tracks.distinct("track_id", { artists: "Selena Gomez" }).length      // ма�
 | 19 | Mother Mother | 3 | 76 | 77.3 |
 | 20 | Tiago PZK | 4 | 72 | 77.0 |
 
+Вивід запитів 1 і 2:
+
+![Завдання 1 і 2](screenshots/02_task1_task2.png)
+
 ### Завдання 3. Нетипові треки
 
 Кроки пайплайна:
@@ -195,6 +204,19 @@ db.tracks.distinct("track_id", { artists: "Selena Gomez" }).length      // ма�
 - У `drum-and-bass` і `happy` масив порожній: музика вже швидка, і жоден трек не перевищує поріг.
 - У 157 документів `tempo = 0`, тобто темп не визначено. 138 із них у жанрі `sleep`, тому його середній темп занижений. Умова завдання не просить їх відкидати, тож вони лишилися в розрахунку.
 
+Приклад документа з результату:
+
+![Завдання 3, приклад документа](screenshots/06_task3_example.png)
+
+<details>
+<summary>Повний список 114 жанрів</summary>
+
+![Завдання 3, жанри 1](screenshots/03_task3_genres_1.png)
+![Завдання 3, жанри 2](screenshots/04_task3_genres_2.png)
+![Завдання 3, жанри 3](screenshots/05_task3_genres_3.png)
+
+</details>
+
 ### Завдання 4. Треки для фонової роботи
 
 `find()` з чотирма умовами: `loudness < -10`, `speechiness < 0.1`, `instrumentalness > 0.5`, `explicit: false`. Гучність вимірюється в децибелах і від'ємна, тому «тихіше» означає менше число.
@@ -208,3 +230,5 @@ db.tracks.distinct("track_id", { artists: "Selena Gomez" }).length      // ма�
 | Show Me How | Men I Trust | indie | 79 | -11.997 | 0.0415 | 0.534 |
 
 `instrumentalness` - це оцінка ймовірності, а не точна ознака. Тому за порогу 0.5 у вибірку потрапила пісня Billie Eilish, у якій є вокал. Для суворішого відбору поріг варто підняти.
+
+![Завдання 4](screenshots/07_task4.png)
