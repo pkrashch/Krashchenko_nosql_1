@@ -93,6 +93,10 @@
 
 ![Результат трансформації](screenshots/01_transform.png)
 
+Колекція `tracks` у Data Explorer: 113 999 документів, `artists` - масив, `audio_features` - вкладений об'єкт із 12 полів.
+
+![Колекція tracks в Atlas](screenshots/08_atlas_tracks.png)
+
 ## Частина 1. Теоретичні питання
 
 ### Чому аудіохарактеристики винесені в `audio_features`, а не зберігаються плоско?
